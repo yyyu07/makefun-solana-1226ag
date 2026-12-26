@@ -101,7 +101,9 @@ def buy_orders(state, want):
 def on_batch(state, batch):
     global pending, orders_sent
     for bar in batch["bars"]:
-        hist.setdefault(bar["symbol"], []).append(float(bar["c"]))
+        close = float(bar["c"])
+        if close > 0:  # a zero/negative print would poison every ratio
+            hist.setdefault(bar["symbol"], []).append(close)
     eff = batch["seq"] - state["warmup"]
     if eff < 0:
         return []
@@ -156,8 +158,11 @@ def main():
             state["equity"] = int(acct["equity_quote_units"])
             state["positions"] = {p["symbol"]: int(p["qty"])
                                   for p in acct["positions"]}
-            reply = {"type": "reply", "seq": msg["seq"],
-                     "orders": on_batch(state, msg)}
+            try:
+                orders = on_batch(state, msg)
+            except Exception:
+                orders = []  # a missed batch beats a dead process
+            reply = {"type": "reply", "seq": msg["seq"], "orders": orders}
             sys.stdout.write(json.dumps(reply, separators=(",", ":")) + "\n")
             sys.stdout.flush()
         elif kind == "done":
